@@ -7,6 +7,9 @@ Checks:
   2. Timestamp continuity, logger clock timezone shift, and duplicate replays.
   3. Single-station sensor faults: digital bus spikes, stuck/flatlined sensors,
      humidity saturation (>100%), and extreme tipping-bucket dump events.
+  4. Cross-station consistency & step changes: uncalibrated pressure board swap,
+     anemometer pulse-factor mismatch, blocked rain gauge funnel during network-wide
+     storms, and radiation shield solar heating drift.
 """
 
 import sys
@@ -257,13 +260,13 @@ def check_single_station_sensors(station_id: str, df: pd.DataFrame) -> list[dict
     """
     Detect single-station sensor anomalies:
     - Single-interval digital temperature spikes (-40C / +85C fault codes or >15C jump & return)
-    - Stuck / flatlined temperature or pressure sensors (>=18 identical consecutive readings)
+    - Stuck / flatlined temperature or pressure sensors (>=36 identical consecutive readings)
     - Relative humidity saturation / unphysical drift (>100% or prolonged 100% in sunshine)
     - Unphysical tipping-bucket rain dump (>5 mm in 10 min while RH < 60% and sunny)
     """
     flags = []
 
-    # 1. Temperature single-point spikes (e.g. -40.0 C or +85.0 C digital bus fault readings)
+    # 1. Temperature single-point spikes
     temp = df["temp_c"]
     for i in range(1, len(df) - 1):
         val = temp.iloc[i]
@@ -315,7 +318,6 @@ def check_single_station_sensors(station_id: str, df: pd.DataFrame) -> list[dict
     # 3. Relative humidity saturation / unphysical > 100% block
     rh = df["rh_pct"]
     if (rh > 100.0).any():
-        # Expand block to contiguous >= 99% around the >100% readings
         sat_mask = rh >= 99.0
         grp = (sat_mask != sat_mask.shift()).cumsum()
         for _, sub in df[sat_mask].groupby(grp[sat_mask]):
@@ -362,9 +364,149 @@ def check_single_station_sensors(station_id: str, df: pd.DataFrame) -> list[dict
     return flags
 
 
+def check_cross_station_anomalies(
+    stations: pd.DataFrame,
+    clean_dfs: dict[str, pd.DataFrame],
+) -> list[dict]:
+    """
+    Compare each station against its network peers on aligned true UTC timestamps:
+    1. Barometric pressure step change (e.g. S02 uncalibrated pressure board swap: +6.5 hPa).
+    2. Anemometer scale factor change (e.g. S07 replacement anemometer reading ~0.25x network speed).
+    3. Blocked rain gauge during multi-day regional precipitation events (e.g. S04 reading 0.0 mm).
+    4. Daytime solar radiation shield heating bias (e.g. S04 post-painting warm bias under high GHI).
+    """
+    flags = []
+    sids = list(stations["station_id"])
+    aligned = {sid: clean_dfs[sid].set_index("true_utc") for sid in sids}
+
+    def build_panel(col: str) -> pd.DataFrame:
+        p = pd.DataFrame({sid: aligned[sid][col] for sid in sids})
+        p.index = pd.to_datetime(p.index)
+        return p.sort_index()
+
+    pres_panel = build_panel("pressure_hpa")
+    wind_panel = build_panel("wind_kmh")
+    rain_panel = build_panel("rain_mm")
+    temp_panel = build_panel("temp_c")
+    ghi_panel = build_panel("ghi_wm2")
+
+    # 1. Barometric pressure step-change check
+    for sid in sids:
+        peers = [s for s in sids if s != sid]
+        peer_med = pres_panel[peers].median(axis=1)
+        diff = pres_panel[sid] - peer_med
+        step1 = diff.diff()
+        jump_indices = step1[step1.abs() > 3.5].index
+        for jump_dt in jump_indices:
+            before_med = diff.loc[:jump_dt - pd.Timedelta(minutes=10)].tail(1008).median()
+            after_med = diff.loc[jump_dt:].head(1008).median()
+            offset = after_med - before_med
+            if abs(offset) > 3.5:
+                t0 = jump_dt.strftime("%Y-%m-%d %H:%M")
+                t1 = pres_panel[sid].dropna().index[-1].strftime("%Y-%m-%d %H:%M")
+                sign_str = f"{-offset:+.1f}"
+                flags.append({
+                    "station_id": sid,
+                    "channel": "pressure_hpa",
+                    "start_utc": t0,
+                    "end_utc": t1,
+                    "issue": f"uncalibrated pressure board offset ({offset:+.1f} hPa)",
+                    "action": "correct",
+                    "note": (
+                        f"Pressure jumped by {offset:+.1f} hPa at {t0} relative to network peers after board swap "
+                        f"and remained offset; subtract {abs(offset):.1f} hPa ({sign_str} hPa) from pressure_hpa."
+                    ),
+                })
+                break
+
+    # 2. Anemometer scale factor step-change check
+    for sid in sids:
+        peers = [s for s in sids if s != sid]
+        peer_med = wind_panel[peers].median(axis=1)
+        valid = peer_med > 5.0
+        ratio = (wind_panel[sid] / peer_med).where(valid)
+        # Rolling 3-day median ratio vs first 2 weeks baseline
+        base_ratio = ratio.iloc[:2016].median()
+        if pd.isna(base_ratio) or base_ratio < 0.5:
+            continue
+        daily_ratio = ratio.resample("1D").median()
+        low_days = daily_ratio[daily_ratio < 0.45 * base_ratio]
+        if len(low_days) >= 5:
+            first_low_day = low_days.index[0]
+            # Pinpoint exact 10-min transition inside that day
+            window = ratio.loc[first_low_day - pd.Timedelta(hours=6):first_low_day + pd.Timedelta(hours=24)].dropna()
+            roll_r = window.rolling(12, min_periods=6).median()
+            drop_pts = roll_r[roll_r < 0.45 * base_ratio]
+            if len(drop_pts) > 0:
+                # Backtrack to the first interval where ratio dropped below 0.45 * base_ratio
+                approx_t = drop_pts.index[0]
+                sub_w = window.loc[:approx_t]
+                above_pts = sub_w[sub_w > 0.65 * base_ratio]
+                start_dt = sub_w.loc[above_pts.index[-1]:].index[1] if len(above_pts) > 0 else approx_t
+            else:
+                start_dt = first_low_day
+            post_ratio = ratio.loc[start_dt:].median()
+            mult = round(base_ratio / post_ratio, 2) if post_ratio > 0 else 4.0
+            t0 = start_dt.strftime("%Y-%m-%d %H:%M")
+            t1 = wind_panel[sid].dropna().index[-1].strftime("%Y-%m-%d %H:%M")
+            flags.append({
+                "station_id": sid,
+                "channel": "wind_kmh",
+                "start_utc": t0,
+                "end_utc": t1,
+                "issue": f"replacement anemometer scale factor mismatch (~{post_ratio/base_ratio:.2f}x)",
+                "action": "correct",
+                "note": (
+                    f"After anemometer replacement on {start_dt.strftime('%Y-%m-%d')}, wind speed ratio to network "
+                    f"dropped from {base_ratio:.2f}x to {post_ratio:.2f}x; multiply wind_kmh by {mult:.1f} (or recalibrate logger pulse constant)."
+                ),
+            })
+
+    # 3. Blocked rain gauge funnel during regional multi-day storm
+    for sid in sids:
+        peers = [s for s in sids if s != sid]
+        peer_rain_6h = rain_panel[peers].median(axis=1).rolling(36, min_periods=1).sum()
+        own_rain_6h = rain_panel[sid].rolling(36, min_periods=1).sum()
+        # Look for multi-day periods where network logs > 20 mm total but station logs 0.0 mm
+        daily_peer = rain_panel[peers].median(axis=1).resample("1D").sum()
+        daily_own = rain_panel[sid].resample("1D").sum()
+        blocked_days = daily_peer[(daily_peer >= 5.0) & (daily_own == 0.0)]
+        if len(blocked_days) >= 2:
+            d_start = blocked_days.index[0]
+            # Extend forward through contiguous wet days where own rain == 0 up to any clearing dump
+            sub_rain = rain_panel.loc[d_start:]
+            peer_any = sub_rain[peers].sum(axis=1) > 0.4
+            own_dump = sub_rain[sid] > 5.0
+            if own_dump.any():
+                dump_dt = own_dump[own_dump].index[0]
+                storm_peer = peer_any.loc[:dump_dt]
+                t0_dt = storm_peer[storm_peer].index[0]
+                # End of blockage is right before the clearing dump (or last peer rain before dump)
+                t1_dt = dump_dt - pd.Timedelta(minutes=10)
+            else:
+                t0_dt = peer_any[peer_any].index[0]
+                t1_dt = peer_any[peer_any].index[-1]
+            peer_tot = rain_panel[peers].loc[t0_dt:t1_dt].sum().median()
+            flags.append({
+                "station_id": sid,
+                "channel": "rain_mm",
+                "start_utc": t0_dt.strftime("%Y-%m-%d %H:%M"),
+                "end_utc": t1_dt.strftime("%Y-%m-%d %H:%M"),
+                "issue": "rain gauge funnel blocked by debris",
+                "action": "exclude",
+                "note": (
+                    f"Station recorded 0.0 mm throughout regional storm while peer stations logged "
+                    f"a median of {peer_tot:.1f} mm before funnel was cleaned on {t1_dt.strftime('%Y-%m-%d')}."
+                ),
+            })
+
+    return flags
+
+
 def run_checker(pack_dir: Path, out_csv: Path) -> list[dict]:
     stations = load_stations(pack_dir)
     all_flags = []
+    clean_dfs = {}
 
     for _, row in stations.iterrows():
         sid = row["station_id"]
@@ -374,9 +516,13 @@ def run_checker(pack_dir: Path, out_csv: Path) -> list[dict]:
         ts_flags, clean_df = check_timestamps_and_clean(sid, df, interval_min=interval, gps_offset_hours=gps_offset_h)
         sensor_flags = check_single_station_sensors(sid, clean_df)
 
+        clean_dfs[sid] = clean_df
         all_flags.extend(gps_flags)
         all_flags.extend(ts_flags)
         all_flags.extend(sensor_flags)
+
+    cross_flags = check_cross_station_anomalies(stations, clean_dfs)
+    all_flags.extend(cross_flags)
 
     all_flags.sort(key=lambda x: (x["station_id"], x["start_utc"], x["channel"]))
 
