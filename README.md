@@ -1,6 +1,6 @@
 Nikita Narvekar
 moamee07@gmail.com
-Video link: [Unlisted 3-Minute Screen Recording — Add Link Before Submitting Form]
+Video link:(https://drive.google.com/file/d/1b5HRWF_6PUS3xQeWv789JYeGrgkxNXNl/view?usp=drive_link)
 Run: python check.py /path/to/ridgeline_data_pack
 
 # Ridgeline Schools Weather Network — Data Quality Checker
