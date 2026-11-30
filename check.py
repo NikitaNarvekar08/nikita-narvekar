@@ -448,24 +448,28 @@ def check_cross_station_anomalies(
         if pd.isna(base_ratio) or base_ratio < 0.5:
             continue
 
-        # Use 24-hour rolling median of ratio to find persistent drop below 45% of baseline
-        roll_24h = ratio.rolling(144, min_periods=24).median()
-        Sustained = roll_24h < (0.45 * base_ratio)
-        if Sustained.sum() >= 500:
-            approx_drop = Sustained[Sustained].index[0]
-            # Search 24h before approx_drop for the exact 10-min transition where ratio falls from >0.7 to <0.35
-            win = ratio.loc[approx_drop - pd.Timedelta(hours=24):approx_drop + pd.Timedelta(hours=6)].dropna()
-            last_norm = win[win > 0.65 * base_ratio]
+        # Use 3-day rolling median of ratio to find persistent drop below 45% of baseline
+        roll_3d = ratio.rolling(432, min_periods=72).median()
+        sustained = roll_3d < (0.45 * base_ratio)
+        if sustained.sum() >= 500:
+            approx_drop = sustained[sustained].index[0]
+            # Search 72h before approx_drop for the exact 10-min transition where 6h rolling median drops below 0.45
+            win = ratio.loc[approx_drop - pd.Timedelta(hours=72):approx_drop + pd.Timedelta(hours=6)].dropna()
+            roll_6h = win.rolling(18, min_periods=6).median()
+            drop_6h = roll_6h[roll_6h < 0.45 * base_ratio]
+            t_anchor = drop_6h.index[0] if len(drop_6h) > 0 else approx_drop
+            sub_win = win.loc[:t_anchor]
+            last_norm = sub_win[sub_win > 0.65 * base_ratio]
             if len(last_norm) > 0:
                 last_good_ts = last_norm.index[-1]
                 after_pts = wind_panel[sid].loc[last_good_ts:].index
                 start_dt = after_pts[1] if len(after_pts) > 1 else last_good_ts
             else:
-                start_dt = approx_drop
+                start_dt = t_anchor
 
             post_ratio = float(ratio.loc[start_dt:].median())
             scale_rel = post_ratio / base_ratio
-            mult = round(1.0 / scale_rel, 2) if scale_rel > 0 else 4.0
+            mult = round(1.0 / scale_rel, 1) if scale_rel > 0 else 4.0
             t0 = start_dt.strftime("%Y-%m-%d %H:%M")
             t1 = wind_panel[sid].dropna().index[-1].strftime("%Y-%m-%d %H:%M")
             flags.append({
@@ -477,7 +481,7 @@ def check_cross_station_anomalies(
                 "action": "correct",
                 "note": (
                     f"After different-brand anemometer installed at {t0}, wind speed dropped to {scale_rel:.2f}x "
-                    f"of network baseline (median ratio {base_ratio:.2f} to {post_ratio:.2f}); multiply wind_kmh by {mult:.2f} (4.0x)."
+                    f"of network baseline (median ratio {base_ratio:.2f} to {post_ratio:.2f}); multiply wind_kmh by {mult:.1f}x."
                 ),
             })
 

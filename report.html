@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Ridgeline Schools Weather Network — Spring Data &amp; Field Brief</title>
+  <style>
+    body {
+      font-family: Georgia, "Times New Roman", serif;
+      color: #1c1e21;
+      background: #ffffff;
+      margin: 24px auto;
+      max-width: 820px;
+      line-height: 1.45;
+      font-size: 13.5px;
+    }
+    h1 {
+      font-size: 21px;
+      margin: 0 0 4px 0;
+      letter-spacing: -0.2px;
+    }
+    .subtitle {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12px;
+      color: #555;
+      border-bottom: 2px solid #1c1e21;
+      padding-bottom: 8px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid #ccc;
+      padding-bottom: 3px;
+      margin-top: 18px;
+      margin-bottom: 8px;
+    }
+    .decision-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .box {
+      border: 1px solid #333;
+      padding: 10px 12px;
+      background: #fafafa;
+    }
+    .box h3 {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12.5px;
+      margin: 0 0 6px 0;
+      text-transform: uppercase;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 11.5px;
+      margin-top: 6px;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 5px 6px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f0f0;
+      font-weight: 600;
+    }
+    .tag {
+      display: inline-block;
+      padding: 1px 5px;
+      font-size: 10px;
+      font-weight: 600;
+      border-radius: 2px;
+    }
+    .ok { background: #e6f4ea; color: #137333; }
+    .fix { background: #fef7e0; color: #b06000; }
+    .drop { background: #fce8e6; color: #c5221f; }
+  </style>
+</head>
+<body>
+  <h1>Ridgeline Schools Weather Network: 6-Week Health Report</h1>
+  <div class="subtitle">
+    Audit Period: 1 March – 11 April 2025 (8 Stations, 10-minute intervals) &nbsp;|&nbsp; Prepared for Network Coordinator
+  </div>
+
+  <div class="decision-grid">
+    <div class="box">
+      <h3>1. Which Data Is Ready for the Spring Summary?</h3>
+      <p style="margin:0;">
+        <strong>95.7% of all station-channel records are usable</strong> after three simple software corrections
+        (shifting S06's clock by +6 hours, subtracting 6.7 hPa from S02's uncalibrated pressure board after 21 March,
+        and multiplying S07's replacement anemometer by 4&times; after 26 March). Only four damaged blocks must be
+        excluded from the summary: S03's 3.3-day temperature freeze, S04's clogged rain gauge storm &amp; cleaning dump,
+        S05's 3.5-day humidity saturation, and S08's 36-hour SIM outage.
+      </p>
+    </div>
+    <div class="box">
+      <h3>2. Where to Send the Technician Next Week (1 Hour)?</h3>
+      <p style="margin:0;">
+        <strong>Send the technician to S04 (Foothills Community Garden).</strong><br>
+        Unlike every other fault in the network—which has either already self-resolved or can be fixed cleanly in software—S04
+        has an <strong>active, worsening daytime temperature warm bias (+3.8&deg;C to +5.4&deg;C on sunny afternoons in Week 6)</strong>
+        that began right after the garden committee painted the post and radiation shield mount on 15 March.
+      </p>
+    </div>
+  </div>
+
+  <h2>Station-by-Station Usability Matrix for Spring Climate Summary</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Station</th>
+        <th>Temp (&deg;C)</th>
+        <th>Humidity (%)</th>
+        <th>Pressure (hPa)</th>
+        <th>Wind</th>
+        <th>Rain (mm)</th>
+        <th>Sunlight</th>
+        <th>Coordinator Action for Spring Summary</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>S01</strong> Saddle Ridge Hut (2913 m)</td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag fix">NOTE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td>Keep all channels. Note in summary that unheated rain bucket at 2913 m logs snowmelt with a delay when sunny.</td>
+      </tr>
+      <tr>
+        <td><strong>S02</strong> North Mesa School (1623 m)</td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag fix">FIX -6.7</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td>Subtract <strong>6.7 hPa</strong> from pressure after 21 Mar 17:20 UTC (uncalibrated spare board). All other data clean.</td>
+      </tr>
+      <tr>
+        <td><strong>S03</strong> Valley Library (1523 m)</td>
+        <td><span class="tag drop">DROP 3.3d</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td>Exclude flatlined temp (18 Mar 06:00 – 21 Mar 14:00, stuck at 6.5&deg;C) and interpolate 4 single-point spikes (-40/85&deg;C).</td>
+      </tr>
+      <tr>
+        <td><strong>S04</strong> Foothills Garden (1763 m)</td>
+        <td><span class="tag fix">CAUTION</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag drop">DROP W5</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td>Exclude rain 29 Mar – 2 Apr (funnel blocked by leaves/nest + 33.4 mm cleaning dump). Flag daytime high temps after 15 Mar.</td>
+      </tr>
+      <tr>
+        <td><strong>S05</strong> Eastside Rec (1644 m)</td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag drop">DROP 3.5d</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td>Exclude RH 7 Mar 12:00 – 11 Mar 00:00 (stuck at 99–105% in sunshine). Update map latitude to 39.7540&deg;N (20.4 km off).</td>
+      </tr>
+      <tr>
+        <td><strong>S06</strong> South Hills Fire (1891 m)</td>
+        <td><span class="tag fix">SHIFT +6h</span></td>
+        <td><span class="tag fix">SHIFT +6h</span></td>
+        <td><span class="tag fix">SHIFT +6h</span></td>
+        <td><span class="tag fix">SHIFT +6h</span></td>
+        <td><span class="tag fix">SHIFT +6h</span></td>
+        <td><span class="tag fix">SHIFT +6h</span></td>
+        <td>Add <strong>+6 hours</strong> to timestamps from row 3410 onward (clock set to local MDT after 24 Mar battery swap). Sensors 100% clean.</td>
+      </tr>
+      <tr>
+        <td><strong>S07</strong> Riverbend Farm (1525 m)</td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag fix">FIX &times;4.0</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td><span class="tag ok">USE</span></td>
+        <td>Multiply wind speed by <strong>4.0&times;</strong> after 26 Mar 15:40 UTC (different-brand spare anemometer pulse factor).</td>
+      </tr>
+      <tr>
+        <td><strong>S08</strong> Plains Grange Hall (1437 m)</td>
+        <td><span class="tag drop">GAP 36h</span></td>
+        <td><span class="tag drop">GAP 36h</span></td>
+        <td><span class="tag drop">GAP 36h</span></td>
+        <td><span class="tag drop">GAP 36h</span></td>
+        <td><span class="tag drop">GAP 36h</span></td>
+        <td><span class="tag drop">GAP 36h</span></td>
+        <td>Remove 144 duplicate rows of 5 Apr appended at end of file; note 35.7-hour SIM outage (16 Mar 14:00 – 18 Mar 01:30).</td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>
