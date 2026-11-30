@@ -1,11 +1,11 @@
 DECISIONS.md
 01. Which station should the technician visit?
-I think the technician should visit S03 – Valley Library first.
+I think the technician should visit S03 -Valley Library first.
 
 I chose this station because its temperature sensor has given unusual readings several times:
-- It showed -40.0 °C on 5 March and 2 April.
-- It showed +85.0 °C on 12 March and 8 April.
-- It stayed at 6.5 °C for 80.2 hours between 18 and 21 March.
+It showed -40.0 °C on 5 March and 2 April.
+It showed +85.0 °C on 12 March and 8 April.
+It stayed at 6.5 °C for 80.2 hours between 18 and 21 March.
 These readings make me think that there may be a loose wire or a problem with the temperature sensor. Since the latest unusual reading was on 8 April, I feel it is better to check S03 first.
 
 During the visit, the technician should check the VCC, DATA and GND wires, reconnect them properly and replace the probe if it is damaged. They should also make sure the logger is recording normal readings every 10 minutes.
@@ -15,9 +15,9 @@ I did not select S04 because a garden volunteer can first check its radiation sh
 My least certain decision is to keep the S04 temperature readings after 15 March (action: keep).
 
 After the fence and the post near the sensor were painted, S04 started showing higher temperatures during sunny afternoons.
-- Before the painting, its readings were close to the nearby stations.
-- After the painting, it was about 2.2 °C warmer on average during sunny afternoons.
-- In Week 6, the difference increased to around 3.8 °C to 5.4 °C.
+Before the painting, its readings were close to the nearby stations.
+After the painting, it was about 2.2 °C warmer on average during sunny afternoons.
+In Week 6, the difference increased to around 3.8 °C to 5.4 °C.
 One reason could be that paint affected the radiation shield or blocked some airflow. But it is also possible that the garden area is naturally warmer than the other locations. The readings do not show clear spikes or flatlines.
 
 For now, I decided to keep the readings because I cannot say for sure that they are wrong.
@@ -43,10 +43,15 @@ I checked the readings and found that S07 had calm wind on 17 March. This made t
 I then used a longer three-day check along with a six-hour median. This helped me find the actual change around 26 March 2025, 15:00–15:40 UTC. After the replacement, the readings were about 0.25x of the expected wind speed.
 04. What I would change for 500 stations
 If the network grows to 500 stations, I think the checking process should be improved.
-- Compare nearby stations: I would compare each station with around 5–8 nearby stations instead of comparing every station with one network median. Their distance and height should also be considered.
-- Keep alerts simple: Clear and known problems can be corrected automatically. Other problems should be added to a weekly report, with the most serious ones shown first.
-- Avoid repeated alerts: Single unusual readings should be counted, but they should not create too many alerts. If a sensor has more than five spikes in a week, it should be checked.
-- Keep a person involved: I would not allow automatic changes to pressure, wind-speed or temperature data without a maintenance record or human approval. A damaged sensor could give wrong readings, and simply changing the numbers may hide the real problem.
+
+Compare nearby stations: I would compare each station with around 5–8 nearby stations instead of comparing every station with one network median. Their distance and height should also be considered.
+
+Keep alerts simple: Clear and known problems can be corrected automatically. Other problems should be added to a weekly report, with the most serious ones shown first.
+
+Avoid repeated alerts: Single unusual readings should be counted, but they should not create too many alerts. If a sensor has more than five spikes in a week, it should be checked.
+
+Keep a person involved: I would not allow automatic changes to pressure, wind-speed or temperature data without a maintenance record or human approval. A damaged sensor could give wrong readings, and simply changing the numbers may hide the real problem.
+
 05. Solar noon calculation for S04 on 20 March 2025
 Longitude of S04: 105.146° W
 
