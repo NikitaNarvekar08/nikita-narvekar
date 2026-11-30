@@ -1,0 +1,23 @@
+# Data pack & assignment files (DO NOT COMMIT per ground rules)
+Questions/
+ridgeline_data_pack*/
+*.zip
+data/
+gps/
+stations.csv
+maintenance_log.md
+Aeron-*.pdf
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
