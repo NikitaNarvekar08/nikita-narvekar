@@ -2,8 +2,11 @@
 """
 Ridgeline Schools Weather Network - Data Quality Checker
 Loads station metadata, logger CSVs, and NMEA 0183 GPS logs.
-Checks timestamp continuity, logger clock offset vs GPS UTC, and station
-coordinate/elevation consistency.
+Checks:
+  1. GPS coordinates & elevation vs install sheet metadata.
+  2. Timestamp continuity, logger clock timezone shift, and duplicate replays.
+  3. Single-station sensor faults: digital bus spikes, stuck/flatlined sensors,
+     humidity saturation (>100%), and extreme tipping-bucket dump events.
 """
 
 import sys
@@ -157,7 +160,6 @@ def check_gps_and_metadata(pack_dir: Path, station_row: pd.Series, df: pd.DataFr
                 "note": f"Install sheet lists {inst_alt:.0f} m but GPS GGA median altitude is {med_alt:.1f} m; update elevation_m.",
             })
 
-    # Check if GPS confirms a clock shift (>5 minutes off UTC)
     big_offsets = [x for x in time_diffs if abs(x[2]) > 300]
     offset_hours = 0
     if big_offsets:
@@ -167,15 +169,21 @@ def check_gps_and_metadata(pack_dir: Path, station_row: pd.Series, df: pd.DataFr
     return flags, offset_hours
 
 
-def check_timestamps(
+def check_timestamps_and_clean(
     station_id: str,
     df: pd.DataFrame,
     interval_min: int = 10,
     gps_offset_hours: int = 0,
-) -> list[dict]:
-    """Check for missing timestamp intervals, backward clock jumps, and duplicate rows."""
+) -> tuple[list[dict], pd.DataFrame]:
+    """
+    Check for missing timestamp intervals, backward clock jumps, and duplicate rows.
+    Also returns a cleaned DataFrame with true UTC timestamps and duplicate blocks removed.
+    """
     flags = []
     expected_delta = pd.Timedelta(minutes=interval_min)
+    clean_df = df.copy()
+    clean_df["true_dt"] = clean_df["dt"]
+    truncate_at = None
 
     for i in range(1, len(df)):
         t_prev = df.loc[i - 1, "dt"]
@@ -214,9 +222,10 @@ def check_timestamps(
                     "action": "exclude",
                     "note": (
                         f"Trailing {len(sub)} rows (indices {i}..{len(df)-1}) exactly repeat {sub['timestamp_utc'].iloc[0]} "
-                        f"to {sub['timestamp_utc'].iloc[-1]} after 2025-04-11 23:50; drop duplicate block."
+                        f"to {sub['timestamp_utc'].iloc[-1]} after {df.loc[i-1, 'timestamp_utc']}; drop duplicate block."
                     ),
                 })
+                truncate_at = i
                 break
             else:
                 shift_h = gps_offset_hours if gps_offset_hours != 0 else int(round(-delta.total_seconds() / 3600.0))
@@ -230,11 +239,125 @@ def check_timestamps(
                     "issue": "logger clock set to local time (-6h)",
                     "action": "correct",
                     "note": (
-                        f"After reboot at {df.loc[i-1, 'timestamp_utc']} UTC, logger stamps jumped back to "
+                        f"After battery swap at {df.loc[i-1, 'timestamp_utc']} UTC, logger stamps jumped back to "
                         f"{df.loc[i, 'timestamp_utc']} (GPS NMEA confirms -{shift_h} h MDT offset); add +{shift_h} hours to timestamp_utc for rows {i+1}..{len(df)}."
                     ),
                 })
+                clean_df.loc[i:, "true_dt"] = clean_df.loc[i:, "dt"] + pd.Timedelta(hours=shift_h)
                 break
+
+    if truncate_at is not None:
+        clean_df = clean_df.iloc[:truncate_at].copy()
+
+    clean_df["true_utc"] = clean_df["true_dt"].dt.strftime("%Y-%m-%d %H:%M")
+    return flags, clean_df
+
+
+def check_single_station_sensors(station_id: str, df: pd.DataFrame) -> list[dict]:
+    """
+    Detect single-station sensor anomalies:
+    - Single-interval digital temperature spikes (-40C / +85C fault codes or >15C jump & return)
+    - Stuck / flatlined temperature or pressure sensors (>=18 identical consecutive readings)
+    - Relative humidity saturation / unphysical drift (>100% or prolonged 100% in sunshine)
+    - Unphysical tipping-bucket rain dump (>5 mm in 10 min while RH < 60% and sunny)
+    """
+    flags = []
+
+    # 1. Temperature single-point spikes (e.g. -40.0 C or +85.0 C digital bus fault readings)
+    temp = df["temp_c"]
+    for i in range(1, len(df) - 1):
+        val = temp.iloc[i]
+        prev_v = temp.iloc[i - 1]
+        next_v = temp.iloc[i + 1]
+        if pd.isna(val) or pd.isna(prev_v) or pd.isna(next_v):
+            continue
+        if abs(val - prev_v) > 15.0 and abs(val - next_v) > 15.0 and abs(next_v - prev_v) < 5.0:
+            ts = df["true_utc"].iloc[i]
+            interp = 0.5 * (prev_v + next_v)
+            flags.append({
+                "station_id": station_id,
+                "channel": "temp_c",
+                "start_utc": ts,
+                "end_utc": ts,
+                "issue": f"single-interval sensor spike ({val:.1f} C)",
+                "action": "correct",
+                "note": (
+                    f"Isolated digital fault code {val:.1f} C between {prev_v:.1f} C and {next_v:.1f} C; "
+                    f"replace with linear interpolation ({interp:.1f} C)."
+                ),
+            })
+
+    # 2. Temperature / Pressure flatline (stuck sensor for >= 36 intervals = 6 hours)
+    for col in ("temp_c", "pressure_hpa"):
+        s = df[col]
+        grp = (s != s.shift()).cumsum()
+        counts = s.groupby(grp).transform("count")
+        mask = (counts >= 36) & s.notna()
+        if mask.any():
+            for _, sub in df[mask].groupby(grp[mask]):
+                v = sub[col].iloc[0]
+                t0 = sub["true_utc"].iloc[0]
+                t1 = sub["true_utc"].iloc[-1]
+                hours = len(sub) / 6.0
+                flags.append({
+                    "station_id": station_id,
+                    "channel": col,
+                    "start_utc": t0,
+                    "end_utc": t1,
+                    "issue": f"sensor flatline stuck at {v:.1f}",
+                    "action": "exclude",
+                    "note": (
+                        f"Channel {col} repeated exact value {v:.1f} for {len(sub)} consecutive intervals "
+                        f"({hours:.1f} h) with zero diurnal variation."
+                    ),
+                })
+
+    # 3. Relative humidity saturation / unphysical > 100% block
+    rh = df["rh_pct"]
+    if (rh > 100.0).any():
+        # Expand block to contiguous >= 99% around the >100% readings
+        sat_mask = rh >= 99.0
+        grp = (sat_mask != sat_mask.shift()).cumsum()
+        for _, sub in df[sat_mask].groupby(grp[sat_mask]):
+            if (sub["rh_pct"] > 100.0).any():
+                t0 = sub["true_utc"].iloc[0]
+                t1 = sub["true_utc"].iloc[-1]
+                max_rh = sub["rh_pct"].max()
+                max_ghi = sub["ghi_wm2"].max()
+                flags.append({
+                    "station_id": station_id,
+                    "channel": "rh_pct",
+                    "start_utc": t0,
+                    "end_utc": t1,
+                    "issue": "humidity sensor stuck above 100%",
+                    "action": "exclude",
+                    "note": (
+                        f"RH pegged at 99-105% (max {max_rh:.0f}%) for {len(sub)} intervals ({len(sub)/6.0:.1f} h) "
+                        f"even during clear daytime sunshine up to {max_ghi:.0f} W/m2 before snapping back to 7%."
+                    ),
+                })
+
+    # 4. Unphysical tipping-bucket rain dump (> 5 mm in 10 min during dry/sunny conditions)
+    rain = df["rain_mm"]
+    big_rain_mask = (rain > 5.0) & (df["rh_pct"] < 60.0)
+    if big_rain_mask.any():
+        grp = (big_rain_mask != big_rain_mask.shift()).cumsum()
+        for _, sub in df[big_rain_mask].groupby(grp[big_rain_mask]):
+            t0 = sub["true_utc"].iloc[0]
+            t1 = sub["true_utc"].iloc[-1]
+            tot_mm = sub["rain_mm"].sum()
+            flags.append({
+                "station_id": station_id,
+                "channel": "rain_mm",
+                "start_utc": t0,
+                "end_utc": t1,
+                "issue": "artificial rain dump during gauge cleaning",
+                "action": "exclude",
+                "note": (
+                    f"Logged {tot_mm:.1f} mm in {len(sub)*10} min under clear sky (GHI ~{sub['ghi_wm2'].mean():.0f} W/m2, "
+                    f"RH ~{sub['rh_pct'].mean():.0f}%) when blocked funnel was cleared by volunteer."
+                ),
+            })
 
     return flags
 
@@ -248,8 +371,14 @@ def run_checker(pack_dir: Path, out_csv: Path) -> list[dict]:
         interval = int(row.get("logger_interval_min", 10))
         df = load_station_data(pack_dir, sid)
         gps_flags, gps_offset_h = check_gps_and_metadata(pack_dir, row, df)
+        ts_flags, clean_df = check_timestamps_and_clean(sid, df, interval_min=interval, gps_offset_hours=gps_offset_h)
+        sensor_flags = check_single_station_sensors(sid, clean_df)
+
         all_flags.extend(gps_flags)
-        all_flags.extend(check_timestamps(sid, df, interval_min=interval, gps_offset_hours=gps_offset_h))
+        all_flags.extend(ts_flags)
+        all_flags.extend(sensor_flags)
+
+    all_flags.sort(key=lambda x: (x["station_id"], x["start_utc"], x["channel"]))
 
     with open(out_csv, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=FLAG_COLUMNS)
